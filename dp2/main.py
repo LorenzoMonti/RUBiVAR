@@ -15,7 +15,7 @@ Benchmark ML / DL / generative, same protocol for every model (see bench/):
     python main.py bench-cache                         token sequences + first-n-nights features
     python main.py bench --model M --step tune [--folds 0 1] [--trials N]
     python main.py bench --model M --step eval [--seeds 0]   tests 1-2, held-out folds
-    python main.py bench --model M --step lc                 test 3, learning curve
+    python main.py bench --model M --step lc [--seeds 1 2]   test 3, learning curve
     python main.py bench --step report [--model M ...] [--out report.txt]
     python main.py bench --step figures [--model M ...] [--out figures]
 
@@ -100,7 +100,7 @@ def stage_bench(args):
     elif args.step == "eval":
         run.evaluate(module, seeds=args.seeds or C.BENCH_SEEDS, folds=args.folds)
     else:
-        run.learning_curve(module, folds=args.folds)
+        run.learning_curve(module, seeds=args.seeds or C.BENCH_SEEDS, folds=args.folds)
 
 
 def stage_period_check(args):

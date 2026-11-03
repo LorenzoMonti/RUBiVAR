@@ -88,7 +88,7 @@ python main.py period-check             # LS period of the RR vs Gaia DR3, by ni
 python main.py bench-cache                         # sequences + first-n-nights features
 python main.py bench --model M --step tune         # Optuna on inner validation fields
 python main.py bench --model M --step eval         # tests 1-2: held-out fields, first n nights
-python main.py bench --model M --step lc           # test 3: learning curve
+python main.py bench --model M --step lc [--seeds S ...]   # test 3: learning curve
 python main.py bench --step report  [--model M ...] [--out report.txt]   # tables + bootstrap
 python main.py bench --step figures [--model M ...] [--out figures]      # paper figures
 ```
@@ -127,7 +127,8 @@ Three tests, all on held-out fields:
 1. the tuned models, also broken down by fold, observing nights and points per night;
 2. well-sampled objects (≥ 18 nights) cut to their **first n nights** (3, 5, 10) and
    re-measured from scratch, Lomb-Scargle period included — what early LSST data look like;
-3. a learning curve (25 / 50 / 100% of the training rows, seed 0).
+3. a learning curve (25 / 50 / 100% of the training rows, three seeds, each redrawing
+   the rows).
 
 Differences between models come with a paired bootstrap over whole fields (95% intervals).
 
@@ -162,8 +163,8 @@ Mean ± std over seeds; chance RR AUC-PR in the few-nights test is 0.064. Full t
 - With 3–5 nights no model is usable; the differences between models there are within
   the bootstrap intervals.
 - The two bulge fields are hard for every model (HGB 0.53 / 0.62 vs ≥ 0.74 elsewhere).
-- Learning curve: HGB is nearly flat (0.77 → 0.80), the transformer still climbing
-  (0.38 → 0.60).
+- Learning curve (mean of three seeds): HGB is nearly flat (0.77 → 0.80), the VAE flat
+  after 50% (0.67 → 0.68), the transformer still climbing (0.39 → 0.52 → 0.60).
 
 ### Why held-out fields, and why period-free representations
 

@@ -233,7 +233,8 @@ NIGHT_BINS = [0, 9, 18, 24]
 #   2. few nights: labelled objects with >= DEG_MIN_NIGHTS nights cut to their FIRST
 #      n nights, n in DEG_LEVELS, everything re-measured (LS period included) — what
 #      early LSST data look like. Random nights instead would keep the full baseline.
-#   3. learning curve: inner training subsampled to LC_FRACTIONS, best params, one seed
+#   3. learning curve: inner training subsampled to LC_FRACTIONS, best params, a new
+#      draw of the rows for each seed in BENCH_SEEDS
 # Real few-night DP2 curves carry 30-75 points per night (vs ~7 for well-sampled
 # ones), but points per night are tied to the field too, so neither axis alone
 # measures the information in a curve.

@@ -85,16 +85,17 @@ def best_params(module, k):
     return _study(module, k).best_params
 
 
-def _train_rows(module, d, k, frac=1.0):
+def _train_rows(module, d, k, frac=1.0, seed=0):
     """
     (train, val) rows of outer fold k. Models without early stopping also train on the
-    validation fields. frac < 1 keeps that fraction of each class's training rows.
+    validation fields. frac < 1 keeps that fraction of each class's training rows, a new
+    draw for every seed (seed 0 keeps the draw of the first runs).
     """
     tr, va = protocol.inner_split(d, k)
     if not module.USES_VAL:
         tr, va = np.concatenate([tr, va]), va[:0]
     if frac < 1:
-        rng = np.random.default_rng(C.RANDOM_SEED + k)
+        rng = np.random.default_rng(C.RANDOM_SEED + k + 1000 * seed)
         tr = np.sort(np.concatenate([
             rng.choice(r, max(1, round(frac * len(r))), replace=False)
             for c in np.unique(d.y[tr]) for r in [tr[d.y[tr] == c]]]))
@@ -131,25 +132,33 @@ def evaluate(module, seeds=C.BENCH_SEEDS, folds=range(C.N_FIELD_FOLDS)):
     _save_meta(module, "evaluate", seeds=list(seeds), folds=list(folds), params=params)
 
 
-def learning_curve(module, fracs=C.LC_FRACTIONS, folds=range(C.N_FIELD_FOLDS)):
-    """Test 3: training rows cut to each fraction, best params, seed 0."""
+def learning_curve(module, seeds=C.BENCH_SEEDS, fracs=C.LC_FRACTIONS,
+                   folds=range(C.N_FIELD_FOLDS)):
+    """Test 3: training rows cut to each fraction, best params; each seed redraws the
+    rows and retrains."""
     d = protocol.load()
-    for k in folds:
-        params = best_params(module, k)
-        te = protocol.outer_split(d, k)[1]
-        for f in fracs:
-            t0 = time.time()
-            tr, va = _train_rows(module, d, k, f)
-            model = module.train(d, tr, va, params, 0)
-            _save(module.NAME, f"lc_{f:g}_f{k}.npz", rows=te, prob=module.predict(model, d, te))
-            print(f"[{module.NAME} {f:.0%}] fold {k}: {len(tr):,} training rows "
-                  f"({time.time() - t0:.0f}s)", flush=True)
-    _save_meta(module, "learning_curve", fracs=list(fracs), folds=list(folds))
+    for seed in seeds:
+        for k in folds:
+            params = best_params(module, k)
+            te = protocol.outer_split(d, k)[1]
+            for f in fracs:
+                t0 = time.time()
+                tr, va = _train_rows(module, d, k, f, seed)
+                model = module.train(d, tr, va, params, seed)
+                _save(module.NAME, f"lc_{f:g}_s{seed}_f{k}.npz", rows=te,
+                      prob=module.predict(model, d, te))
+                print(f"[{module.NAME} {f:.0%} seed {seed}] fold {k}: {len(tr):,} training "
+                      f"rows ({time.time() - t0:.0f}s)", flush=True)
+    _save_meta(module, "learning_curve", seeds=list(seeds), fracs=list(fracs),
+               folds=list(folds))
 
 
 def _save_meta(module, step, **extra):
-    folds = "".join(map(str, extra.get("folds", [])))   # one file per job of an array
-    path = os.path.join(protocol.model_dir(module.NAME), f"meta_{step}_f{folds}.json")
+    # one file per job: the folds of an array task, and the seeds when they are split
+    folds = "".join(map(str, extra.get("folds", [])))
+    seeds = "".join(map(str, extra.get("seeds", [])))
+    tag = (f"_s{seeds}" if seeds else "") + f"_f{folds}"
+    path = os.path.join(protocol.model_dir(module.NAME), f"meta_{step}{tag}.json")
     protocol.save_json(path,
                        protocol.run_meta(model=module.NAME, step=step,
                                          trials=C.BENCH_TRIALS, **extra))
@@ -182,7 +191,12 @@ def load_oof(name, d, n_deg):
 
 
 def load_lc(name, d):
-    """{fraction: prob} of the learning curve, 1.0 being seed 0 of evaluate."""
-    res = {f: _merge(name, f"lc_{f:g}", len(d.y), len(d.cls)) for f in C.LC_FRACTIONS}
-    res[1.0] = _merge(name, "oof_s0", len(d.y), len(d.cls))
-    return {f: m[0] for f, m in res.items() if m is not None}
+    """{seed: {fraction: prob}} of the learning curve, 1.0 being the same seed of
+    evaluate; only the seeds with every fraction and fold scored."""
+    res = {}
+    for seed in C.BENCH_SEEDS:
+        m = {f: _merge(name, f"lc_{f:g}_s{seed}", len(d.y), len(d.cls)) for f in C.LC_FRACTIONS}
+        m[1.0] = _merge(name, f"oof_s{seed}", len(d.y), len(d.cls))
+        if all(v is not None for v in m.values()):
+            res[seed] = {f: v[0] for f, v in m.items()}
+    return res

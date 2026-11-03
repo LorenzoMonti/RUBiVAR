@@ -103,9 +103,13 @@ def report(names, out="report.txt"):
     # 3. learning curve
     t = {}
     for n in names:
-        for f, p in sorted(run.load_lc(n, d).items()):
-            t.setdefault(f"{f:.0%}", {})[n] = _pair(protocol.metrics(y[rows], p[rows], cls))
-    lines += ["3. Learning curve, seed 0 (RR AUC-PR / bal_acc)",
+        lc = run.load_lc(n, d)
+        for f in sorted(next(iter(lc.values()), {})):
+            m = [protocol.metrics(y[rows], s[f][rows], cls) for s in lc.values()]
+            t.setdefault(f"{f:.0%}", {})[f"{n} ({len(lc)} seeds)"] = " / ".join(
+                f"{np.mean([x[k] for x in m]):.3f} ± {np.std([x[k] for x in m]):.3f}"
+                for k in ("RR AUC-PR", "bal_acc"))
+    lines += ["3. Learning curve, mean ± std over seeds (RR AUC-PR / bal_acc)",
               pd.DataFrame(t).T.to_string(), ""]
 
     text = "\n".join(lines)

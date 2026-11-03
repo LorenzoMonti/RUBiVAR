@@ -4,7 +4,7 @@ C.BENCH_DIR/<out>/, each as .pdf and .png:
 
   results    RR AUC-PR and balanced accuracy on held-out fields, mean ± std over seeds
   nights     the same objects cut to their first n nights, 95% field-bootstrap band
-  learning   learning curve, seed 0
+  learning   learning curve, mean ± std over seeds
   confusion  row-normalised confusion matrices of the seed-averaged probabilities
   umap       held-out representations of fold UMAP_FOLD, by class and by sky field
 
@@ -120,10 +120,13 @@ def _learning(names, d, rows, rr, out):
     fig, axes = plt.subplots(1, 2, figsize=(7, 2.6))
     for n in names:
         lc = run.load_lc(n, d)
-        f = sorted(lc)
-        sc = np.array([_scores(d.y[rows], lc[k][rows], rr) for k in f])
-        for ax, j in zip(axes, (0, 1)):
-            ax.plot(np.array(f) * 100, sc[:, j], "o-", color=MODEL_COLOURS[n], label=LABELS[n])
+        if not lc:
+            continue
+        f = sorted(next(iter(lc.values())))
+        sc = np.array([[_scores(d.y[rows], s[k][rows], rr) for k in f] for s in lc.values()])
+        for ax, j in zip(axes, (0, 1)):     # sc: seeds x fractions x (AUC-PR, bal_acc)
+            ax.errorbar(np.array(f) * 100, sc[:, :, j].mean(0), yerr=sc[:, :, j].std(0),
+                        fmt="o-", color=MODEL_COLOURS[n], label=LABELS[n], capsize=0)
     for ax, title in zip(axes, ("RR AUC-PR", "Balanced accuracy (5 classes)")):
         ax.set_title(title, loc="left")
         ax.set_xlabel("training rows used (%)")
