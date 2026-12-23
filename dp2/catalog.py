@@ -35,12 +35,57 @@ def load_class_definitions():
     return defs
 
 
+def _dr4_tables():
+    """
+    The two DR4 tables in the DR3 layout: SOS one row per DiaObject, classifier one row
+    per DiaObject with best_class_name / best_class_score.
+
+    - DiaObjects matched to two Gaia sources (87) are dropped: whichever label they
+      carry, the DP2 light curve cannot be assigned to one star.
+    - Classifier: every classifier that names a class counts (Ovr, OvrCv; Multiclass
+      never names one). Objects whose classifiers name different classes get none.
+    - lsst_diaObjectId is the id (as in the SOS table); LSST position and
+      r_var_significance come from the crossmatch input (C.DP2_OBJECTS_CSV), which holds
+      every DiaObject.
+    """
+    sos = pd.read_csv(C.SOS_CSV, dtype={"lsst_diaObjectId": str, "gaia_source_id": str})
+    sos = sos.rename(columns={"lsst_diaObjectId": "diaObjectId", "gaia_source_id": "source_id",
+                              "gaia_ra": "ra_gaia", "gaia_dec": "dec_gaia"})
+    two = sos["diaObjectId"].duplicated(keep=False)
+    print(f"DiaObjects matched to two Gaia sources: {sos.loc[two, 'diaObjectId'].nunique()}"
+          f" ({int(two.sum())} rows), dropped")
+    sos = sos[~two]
+
+    clf = pd.read_csv(C.CLF_CSV, dtype={"lsst_diaObjectId": str},
+                      usecols=["lsst_diaObjectId", "classifier_best_class_name",
+                               "classifier_best_class_prob"])
+    dp2 = (pd.read_csv(C.DP2_OBJECTS_CSV, dtype={"diaObjectId": str},
+                       usecols=["diaObjectId", "ra", "dec", "r_var_significance"])
+             .set_index("diaObjectId").rename(columns={"ra": "ra_lsst", "dec": "dec_lsst"}))
+    sos = sos.join(dp2, on="diaObjectId")
+
+    named = clf.dropna(subset=["classifier_best_class_name"]).assign(
+        best_class_name=lambda d: d["classifier_best_class_name"].replace(C.DR4_CLASS_ALIASES))
+    per = named.groupby("lsst_diaObjectId").agg(
+        n=("best_class_name", "nunique"), best_class_name=("best_class_name", "first"),
+        best_class_score=("classifier_best_class_prob", "max"))
+    print(f"Classifier: {len(per):,} objects with a class, "
+          f"{int((per['n'] > 1).sum())} with disagreeing classifiers, dropped")
+    clf = (per[per["n"] == 1].drop(columns="n").reset_index()
+              .rename(columns={"lsst_diaObjectId": "diaObjectId"}))
+    return sos, clf
+
+
 def build(min_clf_score=None):
     """Merge SOS + classifier into the labelled catalog. Returns the DataFrame."""
     min_clf_score = C.MIN_CLF_SCORE if min_clf_score is None else min_clf_score
 
-    sos = pd.read_csv(C.SOS_CSV, dtype={"diaObjectId": str, "source_id": str})
-    clf = pd.read_csv(C.CLF_CSV, dtype={"diaObjectId": str, "source_id": str})
+    print(f"Gaia {C.GAIA_RELEASE.upper()} → {C.CATALOG_DIR}")
+    if C.GAIA_RELEASE == "dr3":
+        sos = pd.read_csv(C.SOS_CSV, dtype={"diaObjectId": str, "source_id": str})
+        clf = pd.read_csv(C.CLF_CSV, dtype={"diaObjectId": str, "source_id": str})
+    else:
+        sos, clf = _dr4_tables()
     print(f"SOS        : {len(sos):,} rows")
     print(f"Classifier : {len(clf):,} rows")
 
@@ -91,7 +136,10 @@ def build(min_clf_score=None):
     cat["label_score"] = cat["best_class_score"].where(cat["label_source"] == "classifier")
 
     print(f"Labelled by classifier: {int(from_clf.sum()):,}")
-    print(f"Unlabelled            : {int((cat['label_source'] == 'none').sum()):,}")
+    print(f"Unlabelled            : {int((cat['label_source'] == 'none').sum()):,}"
+          + ("" if C.KEEP_UNLABELLED else ", dropped"))
+    if not C.KEEP_UNLABELLED:
+        cat = cat[cat["label_source"] != "none"]
 
     # ── Sort: SOS block, classifier block, unlabelled; then by significance ───
     cat["_order"] = cat["label_source"].map(C.SOURCE_ORDER)

@@ -9,17 +9,31 @@ import os
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
+# Which Gaia release labels the objects: GAIA_RELEASE=dr4 python3 main.py ... Everything
+# that depends on the labels (catalog, features, models, results) lives in a directory of
+# its own per release; the light curves and phase folds are per object and shared.
+GAIA_RELEASE = os.environ.get("GAIA_RELEASE", "dr3").lower()
+if GAIA_RELEASE not in ("dr3", "dr4"):
+    raise ValueError(f"GAIA_RELEASE must be dr3 or dr4, not {GAIA_RELEASE!r}")
+_SUFFIX = "" if GAIA_RELEASE == "dr3" else f"_{GAIA_RELEASE}"
+
 BASE        = os.path.dirname(os.path.abspath(__file__))
-CATALOG_DIR = os.path.join(BASE, "catalogs")
+CATALOG_DIR = os.path.join(BASE, "catalogs" + _SUFFIX)
 LC_DIR      = os.path.join(BASE, "lightcurves")   # lc_<diaObjectId>.csv, from RSP
 FOLDED_DIR  = os.path.join(BASE, "folded")        # folded_<diaObjectId>.npy
-MODEL_DIR   = os.path.join(BASE, "models")        # fitted feature classifiers
-RESULTS_DIR = os.path.join(BASE, "results")
+MODEL_DIR   = os.path.join(BASE, "models" + _SUFFIX)    # fitted feature classifiers
+RESULTS_DIR = os.path.join(BASE, "results" + _SUFFIX)
 
-SOS_CSV       = os.path.join(CATALOG_DIR, "lsst_dp2_gaia_sos.csv")
-CLF_CSV       = os.path.join(CATALOG_DIR, "lsst_dp2_gaia_classifier_result.csv")
+if GAIA_RELEASE == "dr3":
+    SOS_CSV = os.path.join(CATALOG_DIR, "lsst_dp2_gaia_sos.csv")
+    CLF_CSV = os.path.join(CATALOG_DIR, "lsst_dp2_gaia_classifier_result.csv")
+else:   # one row per (DiaObject, Gaia source); the classifier one per classifier too
+    SOS_CSV = os.path.join(CATALOG_DIR, "lsst_gaiadr4_sos.csv")
+    CLF_CSV = os.path.join(CATALOG_DIR, "lsst_gaiadr4_classifier.csv")
 CLASS_DEF_TXT = os.path.join(CATALOG_DIR, "class_definition.txt")
 LABELED_CSV   = os.path.join(CATALOG_DIR, "dp2_labeled_catalog.csv")
+# DP2 DiaObjects with nDiaSources >= 50 (RSP), the input of both Gaia crossmatches.
+DP2_OBJECTS_CSV = os.path.join(BASE, "..", "catalog_for_gaia_xmatch.csv")
 PERIODS_CSV   = os.path.join(CATALOG_DIR, "periods.csv")
 GAIA_RR_PERIODS_CSV = os.path.join(CATALOG_DIR, "gaia_rr_periods.csv")   # period_check.py
 FEATURES_NPZ  = os.path.join(CATALOG_DIR, "features.npz")
@@ -70,6 +84,28 @@ FLAG_PRIORITY = [
     ("in_vari_rotation_modulation",  "SOLAR_LIKE"),
     ("in_vari_short_timescale",      "S"),
 ]
+# DR4: ms_oscillator is gone (its 36 DR3 objects are short_timescale in DR4, and the
+# classifier calls them DSCT|SXPHE); pms_oscillator (pre-main-sequence, none of the 36),
+# yso and flaring_star are new. The rare physical classes rank before the broad ones as
+# in DR3; all three land in OTHER.
+if GAIA_RELEASE == "dr4":
+    FLAG_PRIORITY = [
+        ("in_vari_rrlyrae",              "RR"),
+        ("in_vari_cepheid",              "CEP"),
+        ("in_vari_planetary_transit",    "EP"),
+        ("in_vari_microlensing",         "MICROLENSING"),
+        ("in_vari_compact_companion",    "COMPACT_COMPANION"),
+        ("in_vari_pms_oscillator",       "PMS"),
+        ("in_vari_yso",                  "YSO"),
+        ("in_vari_agn",                  "AGN"),
+        ("in_vari_eclipsing_binary",     "ECL"),
+        ("in_vari_long_period_variable", "LPV"),
+        ("in_vari_flaring_star",         "FLARE"),
+        ("in_vari_rotation_modulation",  "SOLAR_LIKE"),
+        ("in_vari_short_timescale",      "S"),
+    ]
+# DR4 classifier names that differ from the SOS ones for the same class.
+DR4_CLASS_ALIASES = {"SOLARLIKE": "SOLAR_LIKE"}
 
 SOURCE_ORDER = {"sos": 0, "classifier": 1, "none": 2}
 
@@ -77,6 +113,10 @@ SOURCE_ORDER = {"sos": 0, "classifier": 1, "none": 2}
 # The classifier block is ~26% of labels with median score 0.62; tighten once the
 # light-curve quality cut is settled.
 MIN_CLF_SCORE = None
+
+# Objects with no label at all stay in the catalog (DR3: 1,062, the SS-VAE's unlabelled
+# set) or are dropped (DR4: only objects with a class are downloaded and kept).
+KEEP_UNLABELLED = GAIA_RELEASE == "dr3"
 
 
 # ── Light curves: Lomb-Scargle + phase-fold ───────────────────────────────────
