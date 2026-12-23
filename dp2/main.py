@@ -16,6 +16,7 @@ Benchmark ML / DL / generative, same protocol for every model (see bench/):
     python main.py bench --model M --step tune [--folds 0 1] [--trials N]
     python main.py bench --model M --step eval [--seeds 0]   tests 1-2, held-out folds
     python main.py bench --model M --step lc [--seeds 1 2]   test 3, learning curve
+    python main.py bench --model M --step split              control: random split
     python main.py bench --step report [--model M ...] [--out report.txt]
     python main.py bench --step figures [--model M ...] [--out figures]
 
@@ -66,7 +67,9 @@ def stage_classify(args):
     classify.run(no_plot=args.no_plot)
 
 
-BENCH_MODELS = ("hgb", "hgb_classic", "hgb_dmdt", "transformer", "vae", "vae_hgb", "mlp_dmdt")
+BENCH_MODELS = ("hgb", "hgb_classic", "hgb_dmdt", "transformer", "vae", "vae_hgb", "mlp_dmdt",
+                "hgb_sampling")
+BENCH_CONTROLS = ("hgb_sampling",)   # no evaluate run: only in the split-test section
 
 
 def stage_bench_cache(args):
@@ -81,8 +84,8 @@ def stage_bench(args):
     import config as C
     from bench import report, run
     if args.step in ("report", "figures"):
-        names = args.model or [m for m in BENCH_MODELS
-                               if os.path.isdir(os.path.join(C.BENCH_DIR, m))]
+        names = args.model or [m for m in BENCH_MODELS if m not in BENCH_CONTROLS
+                               and os.path.isdir(os.path.join(C.BENCH_DIR, m))]
         _banner(f"BENCH — {args.step}")
         if args.step == "report":
             report.report(names, out=args.out or "report.txt")
@@ -99,8 +102,10 @@ def stage_bench(args):
             run.tune(module, k, args.trials or C.BENCH_TRIALS)
     elif args.step == "eval":
         run.evaluate(module, seeds=args.seeds or C.BENCH_SEEDS, folds=args.folds)
-    else:
+    elif args.step == "lc":
         run.learning_curve(module, seeds=args.seeds or C.BENCH_SEEDS, folds=args.folds)
+    else:
+        run.split_test(module, seeds=args.seeds or C.BENCH_SEEDS, folds=args.folds)
 
 
 def stage_period_check(args):
@@ -156,7 +161,7 @@ def build_parser():
 
     b = sub.add_parser("bench", help="tune / score / report the benchmarked models")
     b.add_argument("--model", nargs="+", choices=BENCH_MODELS)
-    b.add_argument("--step", choices=["tune", "eval", "lc", "report", "figures"], required=True)
+    b.add_argument("--step", choices=["tune", "eval", "lc", "split", "report", "figures"], required=True)
     b.add_argument("--folds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     b.add_argument("--trials", type=int, default=None, help="default C.BENCH_TRIALS")
     b.add_argument("--seeds", type=int, nargs="+", default=None, help="default C.BENCH_SEEDS")

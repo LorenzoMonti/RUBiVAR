@@ -18,6 +18,7 @@ A model module provides
                                per fold, so folds can run as parallel jobs
     evaluate(module)           tests 1-2: best params → fold k, once per C.BENCH_SEEDS
     learning_curve(module)     test 3
+    split_test(module)         control: random split vs held-out fields
 """
 
 import os
@@ -153,6 +154,34 @@ def learning_curve(module, seeds=C.BENCH_SEEDS, fracs=C.LC_FRACTIONS,
                folds=list(folds))
 
 
+def split_test(module, seeds=C.BENCH_SEEDS, folds=range(C.N_FIELD_FOLDS)):
+    """
+    Random split against held-out fields, for each split in module.SPLITS (default:
+    random only, the field side being evaluate's oof files) → <split>_s<seed>_f<k>.npz.
+    The params are those tuned on fold k of the field split (module.DEFAULT if the
+    module is UNTUNED): not re-tuning favours the random split, if anything, less.
+    """
+    d = protocol.load()
+    for split in getattr(module, "SPLITS", ("random",)):
+        for seed in seeds:
+            for k in folds:
+                t0 = time.time()
+                params = module.DEFAULT if getattr(module, "UNTUNED", False) \
+                    else best_params(module, k)
+                if split == "random":
+                    tr, va, te = protocol.random_split(d, k)
+                    if not module.USES_VAL:
+                        tr, va = np.sort(np.concatenate([tr, va])), va[:0]
+                else:
+                    (tr, va), te = _train_rows(module, d, k), protocol.outer_split(d, k)[1]
+                model = module.train(d, tr, va, params, seed)
+                _save(module.NAME, f"{split}_s{seed}_f{k}.npz", rows=te,
+                      prob=module.predict(model, d, te))
+                print(f"[{module.NAME} {split} seed {seed}] fold {k} done "
+                      f"({time.time() - t0:.0f}s)", flush=True)
+    _save_meta(module, "split_test", seeds=list(seeds), folds=list(folds))
+
+
 def _save_meta(module, step, **extra):
     # one file per job: the folds of an array task, and the seeds when they are split
     folds = "".join(map(str, extra.get("folds", [])))
@@ -187,6 +216,19 @@ def load_oof(name, d, n_deg):
             res[seed] = m
     if not res:
         raise FileNotFoundError(f"{name}: no seed with every fold scored — run evaluate.")
+    return res
+
+
+def load_split(name, d, split):
+    """{seed: prob} of split_test, for the seeds whose folds are all done; the field side
+    of a tuned model is its evaluate run."""
+    prefix = "oof" if split == "fields" and not os.path.exists(
+        os.path.join(C.BENCH_DIR, name, "fields_s0_f0.npz")) else split
+    res = {}
+    for seed in C.BENCH_SEEDS:
+        m = _merge(name, f"{prefix}_s{seed}", len(d.y), len(d.cls))
+        if m is not None:
+            res[seed] = m[0]
     return res
 
 

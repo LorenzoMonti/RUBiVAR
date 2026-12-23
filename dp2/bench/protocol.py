@@ -76,6 +76,22 @@ def inner_split(d, k):
     return inner_splits(d, k)[0]
 
 
+def random_split(d, k):
+    """
+    (train, val, test) rows of fold k of a random split: the same labelled rows dealt
+    into C.N_FIELD_FOLDS folds stratified on the class, ignoring the fields, so that
+    every field sits on both sides. val is a random 1/C.BENCH_INNER of the training rows,
+    for the models that stop early. The control for the held-out-field protocol.
+    """
+    from sklearn.model_selection import StratifiedKFold, train_test_split
+    rows = np.where(d.lab)[0]
+    skf = StratifiedKFold(C.N_FIELD_FOLDS, shuffle=True, random_state=C.RANDOM_SEED)
+    tr, te = list(skf.split(rows, d.y[rows]))[k]
+    tr, va = train_test_split(rows[tr], test_size=1 / C.BENCH_INNER, stratify=d.y[rows[tr]],
+                              random_state=C.RANDOM_SEED + k)
+    return np.sort(tr), np.sort(va), rows[te]
+
+
 def night_of(t):
     """Observing night of an MJD: nights change at local noon in Chile, ~0.5 in MJD."""
     return np.floor(t - 0.5)

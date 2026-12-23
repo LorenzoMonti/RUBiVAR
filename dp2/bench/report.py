@@ -6,6 +6,7 @@ Benchmark report: every scored model under the same protocol (see config, "Bench
   2. the same objects (>= C.DEG_MIN_NIGHTS nights) cut to their first n nights, with the
      same bootstrap at each cut
   3. learning curve: fraction of the training rows → held-out RR AUC-PR / bal_acc
+  4. control: random split vs held-out fields, the models and the sampling-only trees
 """
 
 import os
@@ -111,6 +112,21 @@ def report(names, out="report.txt"):
                 for k in ("RR AUC-PR", "bal_acc"))
     lines += ["3. Learning curve, mean ± std over seeds (RR AUC-PR / bal_acc)",
               pd.DataFrame(t).T.to_string(), ""]
+
+    # 4. random split vs held-out fields
+    t = {}
+    for n in [*names, "hgb_sampling"]:
+        for split in ("fields", "random"):
+            ps = run.load_split(n, d, split)
+            if ps:
+                m = [protocol.metrics(y[rows], p[rows], cls) for p in ps.values()]
+                t.setdefault(n, {})[split] = " / ".join(
+                    f"{np.mean([x[k] for x in m]):.3f} ± {np.std([x[k] for x in m]):.3f}"
+                    for k in ("RR AUC-PR", "bal_acc")) + f" ({len(ps)})"
+    if t:
+        lines += ["4. Random split vs held-out fields, mean ± std over seeds (RR AUC-PR / "
+                  f"bal_acc; chance AUC-PR {(y[rows] == rr).mean():.3f})",
+                  pd.DataFrame(t).T.to_string(), ""]
 
     text = "\n".join(lines)
     print(text)
