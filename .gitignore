@@ -245,3 +245,6 @@ gaia_periods.csv
 logs/
 gh_*
 .claude/
+
+# Gaia DR4 tables in the root (private metallicities)
+/*.csv
