@@ -200,11 +200,11 @@ def visit_fields(ids):
 
 def build_fields():
     """
-    Add `field` / `field_fold` to the labelled catalog. A stage of its own because the
-    fields come from the visits, i.e. from the light curves downloaded for this
-    catalog's objects (rsp/download_lc.py).
+    Add `field` and the fold columns to the labelled catalog. A stage of its own
+    because the fields come from the visits, i.e. from the light curves downloaded for
+    this catalog's objects (rsp/download_lc.py).
     """
-    cat = assign_fields(load())
+    cat = assign_fields(load(folds=False))
     cat.to_csv(C.LABELED_CSV, index=False)
     print(f"Saved → {C.LABELED_CSV}")
     return cat
@@ -212,34 +212,92 @@ def build_fields():
 
 def assign_fields(cat):
     """
-    Group objects into sky fields and deal whole fields into C.N_FIELD_FOLDS folds.
-
-    Folds are balanced on trusted labels (GroupKFold); unlabelled objects inherit the
-    fold of their field. Written into the catalog as `field` / `field_fold` so every
-    stage holds out the same fields. Needs the light curves (for the visit ids).
+    Group objects into sky fields and deal whole fields into C.N_FIELD_FOLDS folds,
+    once per scheme in C.FOLD_SCHEMES (see config). Each scheme is written as
+    `field_fold_<scheme>`, and `field_fold` holds C.FOLD_SCHEME's, so every stage holds
+    out the same fields. Unlabelled objects inherit the fold of their field. Needs the
+    light curves (for the visit ids).
     """
+    cat = cat.drop(columns=[c for c in cat.columns if c.startswith("field_fold")])
     field = visit_fields(cat["diaObjectId"].to_numpy())
-
-    lab = np.where(cat["label"].notna().to_numpy()
-                   & trusted(cat["label"], cat["label_source"]) & (field >= 0))[0]
-    fold_of_field = {}
-    for k, (_, te) in enumerate(GroupKFold(C.N_FIELD_FOLDS).split(lab, groups=field[lab])):
-        fold_of_field.update({f: k for f in np.unique(field[lab[te]])})
     cat["field"] = field
-    cat["field_fold"] = [fold_of_field.get(f, -1) for f in field]
-
+    labels = cat["label"].to_numpy(dtype=object)
+    lab = (pd.notna(labels) & trusted(labels, cat["label_source"]) & (field >= 0))
+    targets = np.isin(labels, target_classes(cat))
     print(f"\nSky fields: {len(set(field) - {-1})} (objects sharing visits), "
           f"{C.N_FIELD_FOLDS} folds of whole fields")
-    t = cat.iloc[lab]
-    print(pd.crosstab(t["field_fold"], t["label"])
-            .reindex(columns=target_classes(cat), fill_value=0).to_string())
+
+    for scheme in C.FOLD_SCHEMES:
+        if scheme == "labels":
+            fold_of_field = _group_folds(field, lab)
+        elif scheme == "targets":
+            fold_of_field = _group_folds(field, lab & targets)
+        elif C.GAIA_RELEASE != "dr3" and os.path.exists(C.DR3_LABELED_CSV):
+            fold_of_field = _dr3_folds(cat)
+        else:
+            continue
+        cat[f"field_fold_{scheme}"] = [fold_of_field.get(f, -1) for f in field]
+        _print_folds(cat[lab], f"field_fold_{scheme}", scheme)
+
+    cat["field_fold"] = cat[f"field_fold_{C.FOLD_SCHEME}"]
+    print(f"\nActive scheme (field_fold): {C.FOLD_SCHEME}")
     return cat
 
 
-def load():
-    """Read the labelled catalog built by `build()`."""
-    return pd.read_csv(C.LABELED_CSV, dtype={"diaObjectId": str, "source_id": str,
-                                             "sos_flags": str})
+def _group_folds(field, mask):
+    """{field: fold}: GroupKFold over the objects in `mask`, so folds balance on them."""
+    rows = np.where(mask)[0]
+    fold_of_field = {}
+    for k, (_, te) in enumerate(GroupKFold(C.N_FIELD_FOLDS).split(rows, groups=field[rows])):
+        fold_of_field.update({f: k for f in np.unique(field[rows[te]])})
+    return fold_of_field
+
+
+def _dr3_folds(cat):
+    """
+    {field: fold}: each field takes the DR3 fold of the objects it shares with the DR3
+    catalog. Fields are built from visits, so a field never straddles two DR3 folds;
+    if one ever does, or shares no object, it is left out (-1) and reported.
+    """
+    dr3 = pd.read_csv(C.DR3_LABELED_CSV, usecols=["diaObjectId", "field_fold"],
+                      dtype={"diaObjectId": str})
+    m = cat[["diaObjectId", "field"]].merge(dr3, on="diaObjectId")
+    m = m[(m["field"] >= 0) & (m["field_fold"] >= 0)]
+    per_field = m.groupby("field")["field_fold"].unique()
+    clean = per_field[per_field.str.len() == 1].str[0]
+    split = per_field.index[per_field.str.len() > 1].tolist()
+    unseen = sorted(set(cat["field"]) - {-1} - set(per_field.index))
+    if split or unseen:
+        print(f"  dr3map: fields left out — in two DR3 folds {split}, not in DR3 {unseen}")
+    return clean.astype(int).to_dict()
+
+
+def _print_folds(t, col, scheme):
+    """Trusted labels per fold: the target classes, OTHER, total and RR share."""
+    cls = target_classes(t)
+    tab = pd.crosstab(t[col], np.where(t["label"].isin(cls), t["label"], C.OTHER_CLASS))
+    tab = tab.reindex(columns=cls + [C.OTHER_CLASS], fill_value=0)
+    tab["N"] = tab.sum(axis=1)
+    tab[f"{C.POSITIVE_CLASS} %"] = (100 * tab[C.POSITIVE_CLASS] / tab["N"]).round(2)
+    print(f"\n[{scheme}]\n{tab.to_string()}")
+
+
+def load(folds=True):
+    """
+    Read the labelled catalog built by `build()`, with `field_fold` set to
+    C.FOLD_SCHEME's column (catalogs written before the schemes carry only
+    `field_fold`, which is the `labels` scheme). folds=False reads it as stored.
+    """
+    cat = pd.read_csv(C.LABELED_CSV, dtype={"diaObjectId": str, "source_id": str,
+                                            "sos_flags": str}, low_memory=False)
+    col = f"field_fold_{C.FOLD_SCHEME}"
+    if not folds:
+        return cat
+    if col in cat.columns:
+        cat["field_fold"] = cat[col]
+    elif "field_fold" in cat.columns and C.FOLD_SCHEME != "labels":
+        raise KeyError(f"catalog has no `{col}` — rerun the fields stage.")
+    return cat
 
 
 def trusted(labels, sources):

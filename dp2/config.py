@@ -17,12 +17,29 @@ if GAIA_RELEASE not in ("dr3", "dr4"):
     raise ValueError(f"GAIA_RELEASE must be dr3 or dr4, not {GAIA_RELEASE!r}")
 _SUFFIX = "" if GAIA_RELEASE == "dr3" else f"_{GAIA_RELEASE}"
 
+# How whole sky fields are dealt into folds: FOLD_SCHEME=... python3 main.py ...
+#   labels  : GroupKFold balanced on every trusted label (the DR3 runs)
+#   targets : GroupKFold balanced on the TARGET_CLASSES labels only, OTHER ignored
+#   dr3map  : each field keeps the fold its objects had in the DR3 catalog, so DR3 and
+#             DR4 results differ by the labels only (DR4 default)
+# The catalog stores one `field_fold_<scheme>` column per scheme; models and results
+# get a directory per (release, scheme), the DR3 + labels one keeping the old names.
+FOLD_SCHEMES = ("labels", "targets", "dr3map")
+FOLD_SCHEME = os.environ.get("FOLD_SCHEME",
+                             "labels" if GAIA_RELEASE == "dr3" else "dr3map").lower()
+if FOLD_SCHEME not in FOLD_SCHEMES:
+    raise ValueError(f"FOLD_SCHEME must be one of {FOLD_SCHEMES}, not {FOLD_SCHEME!r}")
+if GAIA_RELEASE == "dr3" and FOLD_SCHEME == "dr3map":
+    raise ValueError("FOLD_SCHEME=dr3map only makes sense for GAIA_RELEASE=dr4")
+_RUN_SUFFIX = ("" if (GAIA_RELEASE, FOLD_SCHEME) == ("dr3", "labels")
+               else f"_{GAIA_RELEASE}_{FOLD_SCHEME}")
+
 BASE        = os.path.dirname(os.path.abspath(__file__))
 CATALOG_DIR = os.path.join(BASE, "catalogs" + _SUFFIX)
 LC_DIR      = os.path.join(BASE, "lightcurves")   # lc_<diaObjectId>.csv, from RSP
 FOLDED_DIR  = os.path.join(BASE, "folded")        # folded_<diaObjectId>.npy
-MODEL_DIR   = os.path.join(BASE, "models" + _SUFFIX)    # fitted feature classifiers
-RESULTS_DIR = os.path.join(BASE, "results" + _SUFFIX)
+MODEL_DIR   = os.path.join(BASE, "models" + _RUN_SUFFIX)   # fitted feature classifiers
+RESULTS_DIR = os.path.join(BASE, "results" + _RUN_SUFFIX)
 
 if GAIA_RELEASE == "dr3":
     SOS_CSV = os.path.join(CATALOG_DIR, "lsst_dp2_gaia_sos.csv")
@@ -32,6 +49,7 @@ else:   # one row per (DiaObject, Gaia source); the classifier one per classifie
     CLF_CSV = os.path.join(CATALOG_DIR, "lsst_gaiadr4_classifier.csv")
 CLASS_DEF_TXT = os.path.join(CATALOG_DIR, "class_definition.txt")
 LABELED_CSV   = os.path.join(CATALOG_DIR, "dp2_labeled_catalog.csv")
+DR3_LABELED_CSV = os.path.join(BASE, "catalogs", "dp2_labeled_catalog.csv")   # dr3map
 # DP2 DiaObjects with nDiaSources >= 50 (RSP), the input of both Gaia crossmatches.
 DP2_OBJECTS_CSV = os.path.join(BASE, "..", "catalog_for_gaia_xmatch.csv")
 PERIODS_CSV   = os.path.join(CATALOG_DIR, "periods.csv")

@@ -239,7 +239,8 @@ periods/
 crossmatch/
 catalogs/
 catalogs_dr4/
-results_dr4/
+results_*/
+models_*/
 gaia_periods.csv
 
 # ── Local / third-party material ──────────────────────────────────────────────
