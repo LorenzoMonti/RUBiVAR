@@ -2,7 +2,7 @@
 # End-to-end check before the long runs: one trial per model on fold 2, then scoring
 # fold 2 with seed 0. Results go to a scratch directory, not results/bench.
 #SBATCH --job-name=rubivar-smoke
-#SBATCH --account=iscrc_tranrr
+#SBATCH --account=iscrc_artist
 #SBATCH --partition=boost_usr_prod --qos=boost_qos_dbg
 #SBATCH --nodes=1 --ntasks=1 --cpus-per-task=8 --gres=gpu:1 --mem=64G
 #SBATCH --time=00:30:00

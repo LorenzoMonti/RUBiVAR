@@ -4,7 +4,7 @@
 #   sbatch --array=0-4 slurm/bench.sbatch transformer eval
 #   sbatch --array=0-4 slurm/bench.sbatch transformer lc [--seeds 1 2]
 #SBATCH --job-name=rubivar-bench
-#SBATCH --account=iscrc_tranrr
+#SBATCH --account=iscrc_artist
 #SBATCH --partition=boost_usr_prod
 #SBATCH --nodes=1 --ntasks=1 --cpus-per-task=8 --gres=gpu:1 --mem=64G
 #SBATCH --time=24:00:00

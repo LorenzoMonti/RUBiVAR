@@ -7,3 +7,5 @@ source "$WORK/env/bin/activate"
 cd "$WORK/repo/dp2"
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 export PYTHONUNBUFFERED=1
+# Which labels and folds this job uses (config.py); sbatch passes the caller's env on.
+echo "GAIA_RELEASE=${GAIA_RELEASE:-dr3} FOLD_SCHEME=${FOLD_SCHEME:-default}"
