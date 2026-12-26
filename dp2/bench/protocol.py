@@ -27,6 +27,10 @@ import config as C
 from classify import classes, encode_labels, load_dataset
 
 
+class Diverged(RuntimeError):
+    """A model's training went non-finite; tuning records the trial as failed."""
+
+
 @dataclass
 class Data:
     x: np.ndarray        # (n, 460) classical features + dm-dt

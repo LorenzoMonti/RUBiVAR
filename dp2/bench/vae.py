@@ -27,13 +27,16 @@ from sklearn.preprocessing import StandardScaler
 
 import config as C
 import features
-from bench import degrade
+from bench import degrade, protocol
 
 NAME = "vae"
 HEAD = "linear"
 USES_VAL = False
 EPOCHS, BATCH, HIDDEN = 100, 256, 256
 BETA_WARM, LAMBDA_WARM = 0.25, 0.4   # fractions of EPOCHS: KL warm-up, then SupCon's
+# logvar bounds (std 0.007-150). Unbounded, logvar reached +189 during the KL warm-up on
+# DR4 and exp() overflowed float32, turning the KL and then every weight into NaN.
+LOGVAR_MIN, LOGVAR_MAX = -10.0, 10.0
 N_ROWS, N_DM = len(C.DMDT_MAPS) * len(C.DMDT_DT_GROUPS), len(C.DMDT_DM_EDGES) - 1
 TAB_DIM = len(degrade.TAB_COLUMNS) + 1
 _IN = None
@@ -67,7 +70,7 @@ class SSVAE(nn.Module):
 
     def encode(self, x, mask, tab):
         h = self.enc(torch.cat([x.flatten(1), mask, tab], 1))
-        return self.fc_mu(h), self.fc_lv(h)
+        return self.fc_mu(h), self.fc_lv(h).clamp(LOGVAR_MIN, LOGVAR_MAX)
 
     def forward(self, x, mask, tab):
         mu, logvar = self.encode(x, mask, tab)
@@ -224,6 +227,8 @@ def train(d, tr, va, params, seed, head=None, generative=True):
             torch.nn.utils.clip_grad_norm_(vae.parameters(), C.GRAD_CLIP)
             opt.step()
         sched.step()
+        if not torch.isfinite(loss):   # NaN weights stay NaN: no point in going on
+            raise protocol.Diverged(f"non-finite loss at epoch {ep}")
 
     model = _Model(vae, stats, len(d.cls))
     z = model.latent(maps[tr], mask[tr], raw[tr])

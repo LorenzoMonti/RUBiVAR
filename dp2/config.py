@@ -302,6 +302,7 @@ BENCH_INNER    = 3
 BENCH_VAL_MAX  = 0.25   # fields above this share of the training rows (the bulge)
                         # are never validation
 BENCH_TRIALS   = 30
+BENCH_MAX_FAILED = 15   # diverged trials tolerated per fold before tuning stops
 BENCH_SEEDS    = [0, 1, 2]
 DEG_LEVELS     = [3, 5, 10]
 DEG_MIN_NIGHTS = 18

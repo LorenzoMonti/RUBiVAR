@@ -75,10 +75,18 @@ def tune(module, k, n_trials=C.BENCH_TRIALS):
               f"({time.time() - t0:.0f}s)  {trial.params}", flush=True)
         return ap
 
-    if done < n_trials:
-        study.optimize(objective, n_trials=n_trials - done)
+    # A diverged fit fails its trial instead of the study; failed trials do not count
+    # towards n_trials, up to C.BENCH_MAX_FAILED of them.
+    def count(state):
+        return sum(t.state == state for t in study.trials)
+    while done < n_trials and count(optuna.trial.TrialState.FAIL) < C.BENCH_MAX_FAILED:
+        study.optimize(objective, n_trials=n_trials - done, catch=(protocol.Diverged,))
+        done = count(optuna.trial.TrialState.COMPLETE)
+    failed = count(optuna.trial.TrialState.FAIL)
+    default = study.trials[0].value
     print(f"[{module.NAME} fold {k}] best RR AP {study.best_value:.3f}  {study.best_params}"
-          f"  (default: {study.trials[0].value:.3f})")
+          f"  (default: {'diverged' if default is None else f'{default:.3f}'}"
+          f", {done} trials, {failed} diverged)")
     return study.best_params
 
 
